@@ -595,6 +595,43 @@ input,button,select,textarea {font-family: Nunito, sans-serif;}
 .pix-timer-box.urgent strong{
   color:#dc2626;
 }
+.confirm-pay-btn{
+  width:100%;
+  min-height:48px;
+  border:0;
+  border-radius:10px;
+  background:#16a34a;
+  color:#fff;
+  font-weight:900;
+  margin-top:10px;
+  transition:.16s ease;
+}
+.confirm-pay-btn:hover{
+  background:#15803d;
+}
+.confirm-pay-btn:disabled{
+  opacity:.65;
+  cursor:wait;
+}
+.confirm-status-msg{
+  min-height:16px;
+  margin:8px 0 0;
+  text-align:center;
+  font-size:11px;
+  font-weight:700;
+  color:#b42318;
+}
+.confirm-warning{
+  margin:6px 0 0;
+  padding:8px 10px;
+  border-radius:8px;
+  background:#fef2f2;
+  border:1px solid #fecaca;
+  color:#991b1b;
+  font-size:11px;
+  line-height:1.4;
+  text-align:center;
+}
 .pix-expired-area{
   text-align:center;
   padding:18px 8px 10px;
