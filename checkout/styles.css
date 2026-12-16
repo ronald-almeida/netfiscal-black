@@ -555,5 +555,15 @@ button{cursor:pointer}
   .seller-details{padding-left:16px;padding-right:16px}
 }
 
-.mba-logo {width: 180px; height: auto; object-fit: contain;}
+.mba-logo {
+  width: 100%;
+  max-width: 130px;
+  height: auto;
+  max-height: none;
+  object-fit: contain;
+  display: block;
+}
+.product-copy {
+  min-width: 0;
+}
 input,button,select,textarea {font-family: Nunito, sans-serif;}
