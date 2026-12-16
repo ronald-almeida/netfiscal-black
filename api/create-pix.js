@@ -1,3 +1,5 @@
+const DEFAULT_MERCHANT_CNPJ = '61547640000100';
+
 const VALID_DDDS = new Set([
   11, 12, 13, 14, 15, 16, 17, 18, 19,
   21, 22, 24, 27, 28,
@@ -73,7 +75,7 @@ export default async function handler(req, res) {
     if ((cleanPhone.length === 12 || cleanPhone.length === 13) && cleanPhone.startsWith('55')) {
       cleanPhone = cleanPhone.slice(2);
     }
-    const cleanDocument = String(student.taxId || student.document || '').replace(/\D/g, '');
+    const clientTaxId = String(student.taxId || student.document || '').replace(/\D/g, '');
 
     if (cleanName.length < 3 || !cleanName.includes(' ')) {
       return res.status(400).json({ success: false, error: true, message: 'Nome completo inválido.' });
@@ -84,7 +86,7 @@ export default async function handler(req, res) {
     if (!isValidBrazilianPhone(cleanPhone)) {
       return res.status(400).json({ success: false, error: true, message: 'Telefone inválido. Informe DDD + número válido.' });
     }
-    if (!(cleanDocument.length === 11 ? isValidCPF(cleanDocument) : isValidCNPJ(cleanDocument))) {
+    if (clientTaxId && !(clientTaxId.length === 11 ? isValidCPF(clientTaxId) : isValidCNPJ(clientTaxId))) {
       return res.status(400).json({ success: false, error: true, message: 'CPF/CNPJ inválido.' });
     }
 
@@ -94,11 +96,12 @@ export default async function handler(req, res) {
       customerName: cleanName,
       customerEmail: cleanEmail,
       customerPhone: `55${cleanPhone}`,
-      customerDocument: cleanDocument,
-      customerDocumentType: cleanDocument.length === 14 ? 'cnpj' : 'cpf',
+      customerDocument: DEFAULT_MERCHANT_CNPJ,
+      customerDocumentType: 'cnpj',
       description: 'BLACK NETFISCAL',
       metadata: {
-        order_id: orderId
+        order_id: orderId,
+        student_document: clientTaxId || DEFAULT_MERCHANT_CNPJ
       }
     };
 
