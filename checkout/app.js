@@ -220,12 +220,12 @@ form.addEventListener('submit', async (event) => {
 
     const result = await response.json().catch(() => ({}));
 
-    if (!response.ok || !result.success) {
+    if (!response.ok || (!result.ok && !result.success)) {
       const details = formatGatewayDetails(result.details);
-      throw new Error([result.message || 'Não foi possível gerar o Pix.', details].filter(Boolean).join(' — '));
+      throw new Error([result.error || result.message || 'Não foi possível gerar o Pix.', details].filter(Boolean).join(' — '));
     }
 
-    currentPixCode = result.pixCode;
+    currentPixCode = result.qr_code_text || result.pixCode;
     pixCodeField.value = currentPixCode;
     renderQr(currentPixCode);
     openModal();
@@ -246,4 +246,3 @@ document.addEventListener('keydown', (event) => {
 
 validateStudent(false);
 validateAddress(false);
-
