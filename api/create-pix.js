@@ -88,12 +88,12 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, error: true, message: 'CPF/CNPJ inválido.' });
     }
 
-    const orderId = `ORD-${Date.now()}`;
+    const orderId = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const payload = {
       amount: 397.00,
       customerName: cleanName,
       customerEmail: cleanEmail,
-      customerPhone: cleanPhone,
+      customerPhone: `55${cleanPhone}`,
       customerDocument: cleanDocument,
       customerDocumentType: cleanDocument.length === 14 ? 'cnpj' : 'cpf',
       description: 'BLACK NETFISCAL',
@@ -107,7 +107,8 @@ export default async function handler(req, res) {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'X-API-Key': process.env.ANUBIS_PRIVATE_KEY
+        'X-API-Key': process.env.ANUBIS_PRIVATE_KEY,
+        'Idempotency-Key': orderId
       },
       body: JSON.stringify(payload)
     });
@@ -125,7 +126,6 @@ export default async function handler(req, res) {
       });
     }
 
-    // Repassa exatamente o contrato oficial da AnubisPay { success: true, data: { ... } }
     return res.status(200).json({
       success: true,
       data: tx
