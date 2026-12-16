@@ -61,14 +61,19 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const student = body.student || body;
 
-    const cleanName = String(student.name || '').trim();
+    const cleanName = String(student.name || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
     const cleanEmail = String(student.email || '').trim().toLowerCase();
     let cleanPhone = String(student.phone || '').replace(/\D/g, '');
     if ((cleanPhone.length === 12 || cleanPhone.length === 13) && cleanPhone.startsWith('55')) {
       cleanPhone = cleanPhone.slice(2);
     }
     const cleanDocument = String(student.taxId || student.document || '').replace(/\D/g, '');
-    const documentType = cleanDocument.length === 14 ? 'cnpj' : 'cpf';
 
     if (cleanName.length < 3 || !cleanName.includes(' ')) {
       return res.status(400).json({ ok: false, success: false, message: 'Nome completo inválido.' });
@@ -83,31 +88,27 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, success: false, message: 'CPF/CNPJ inválido.' });
     }
 
-    const externalReference = `netfiscal-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const payload = {
+      amount: 397.00,
+      customerName: cleanName,
+      customerEmail: cleanEmail,
+      customerPhone: cleanPhone,
+      customerDocument: cleanDocument,
+      description: 'BLACK NETFISCAL'
+    };
 
-    // Produto 100% digital: envia apenas dados do comprador (sem endereço)
+    if (cleanDocument.length === 14) {
+      payload.customerDocumentType = 'cnpj';
+    }
+
     const response = await fetch('https://api.anubispay.net/v1/payments/transactions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'X-API-Key': process.env.ANUBIS_PRIVATE_KEY,
-        'Idempotency-Key': externalReference
+        'X-API-Key': process.env.ANUBIS_PRIVATE_KEY
       },
-      body: JSON.stringify({
-        amount: 397.00,
-        customerName: cleanName,
-        customerEmail: cleanEmail,
-        customerPhone: cleanPhone,
-        customerDocument: cleanDocument,
-        customerDocumentType: documentType,
-        description: 'BLACK NETFISCAL - MBA Reforma Tributaria e Gestao Tributaria',
-        metadata: {
-          order_id: externalReference,
-          product: 'BLACK NETFISCAL',
-          delivery_type: 'digital'
-        }
-      })
+      body: JSON.stringify(payload)
     });
 
     const result = await response.json().catch(() => ({}));
