@@ -323,13 +323,19 @@ async function requestNewPix(triggerButton, loadingLabel = 'Gerando Pix...') {
 
     const result = await response.json().catch(() => ({}));
 
-    if (!response.ok || (!result.ok && !result.success)) {
+    if (!response.ok || !result.success || !result.data) {
       const details = formatGatewayDetails(result.details);
-      throw new Error([result.error || result.message || 'Não foi possível gerar o Pix.', details].filter(Boolean).join(' — '));
+      throw new Error([result.message || 'Não foi possível gerar o Pix.', details].filter(Boolean).join(' — '));
     }
 
-    currentPixCode = result.qr_code_text || result.pixCode;
-    currentTxId = result.tx_id || '';
+    const txData = result.data;
+    currentPixCode = txData?.pix?.qrCode?.emv || '';
+    currentTxId = txData?.id || '';
+
+    if (!currentPixCode) {
+      throw new Error('Código Pix EMV não retornado pelo gateway.');
+    }
+
     pixCodeField.value = currentPixCode;
     renderQr(currentPixCode);
     startCountdown(PIX_EXPIRE_SECONDS);
