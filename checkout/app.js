@@ -31,6 +31,18 @@ let countdownTimer = null;
 let pixExpired = false;
 let registrationInvalidated = false;
 
+const VALID_DDDS = new Set([
+  11, 12, 13, 14, 15, 16, 17, 18, 19,
+  21, 22, 24, 27, 28,
+  31, 32, 33, 34, 35, 37, 38,
+  41, 42, 43, 44, 45, 46, 47, 48, 49,
+  51, 53, 54, 55,
+  61, 62, 63, 64, 65, 66, 67, 68, 69,
+  71, 73, 74, 75, 77, 79,
+  81, 82, 83, 84, 85, 86, 87, 88, 89,
+  91, 92, 93, 94, 95, 96, 97, 98, 99
+]);
+
 function digits(value = '') {
   return String(value).replace(/\D/g, '');
 }
@@ -45,6 +57,76 @@ function normalizePhone(value = '') {
     phone = phone.slice(2);
   }
   return phone;
+}
+
+function isValidBrazilianPhone(rawValue = '') {
+  const phone = normalizePhone(rawValue);
+  if (phone.length !== 10 && phone.length !== 11) return false;
+  if (/^(\d)\1+$/.test(phone)) return false;
+
+  const ddd = Number(phone.slice(0, 2));
+  if (!VALID_DDDS.has(ddd)) return false;
+
+  const subscriber = phone.slice(2);
+  if (/^(\d)\1+$/.test(subscriber)) return false;
+
+  if (phone.length === 11) {
+    // Celular brasileiro deve começar com 9 e o segundo dígito entre 6 e 9
+    return subscriber.startsWith('9') && /[6-9]/.test(subscriber[1]);
+  }
+
+  // Telefone fixo (10 dígitos) começa com 2, 3, 4 ou 5
+  return /[2-5]/.test(subscriber[0]);
+}
+
+function isValidCPF(rawCpf = '') {
+  const cpf = digits(rawCpf);
+  if (cpf.length !== 11) return false;
+  if (/^(\d)\1{10}$/.test(cpf)) return false;
+
+  let sum = 0;
+  for (let i = 0; i < 9; i += 1) {
+    sum += Number(cpf[i]) * (10 - i);
+  }
+  let remainder = (sum * 10) % 11;
+  if (remainder === 10 || remainder === 11) remainder = 0;
+  if (remainder !== Number(cpf[9])) return false;
+
+  sum = 0;
+  for (let i = 0; i < 10; i += 1) {
+    sum += Number(cpf[i]) * (11 - i);
+  }
+  remainder = (sum * 10) % 11;
+  if (remainder === 10 || remainder === 11) remainder = 0;
+  return remainder === Number(cpf[10]);
+}
+
+function isValidCNPJ(rawCnpj = '') {
+  const cnpj = digits(rawCnpj);
+  if (cnpj.length !== 14) return false;
+  if (/^(\d)\1{13}$/.test(cnpj)) return false;
+
+  const weights1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const weights2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+
+  let sum = 0;
+  for (let i = 0; i < 12; i += 1) sum += Number(cnpj[i]) * weights1[i];
+  let rem = sum % 11;
+  const digit1 = rem < 2 ? 0 : 11 - rem;
+  if (digit1 !== Number(cnpj[12])) return false;
+
+  sum = 0;
+  for (let i = 0; i < 13; i += 1) sum += Number(cnpj[i]) * weights2[i];
+  rem = sum % 11;
+  const digit2 = rem < 2 ? 0 : 11 - rem;
+  return digit2 === Number(cnpj[13]);
+}
+
+function isValidTaxId(rawValue = '') {
+  const clean = digits(rawValue);
+  if (clean.length === 11) return isValidCPF(clean);
+  if (clean.length === 14) return isValidCNPJ(clean);
+  return false;
 }
 
 function setStep(step) {
@@ -79,10 +161,15 @@ function validateStudent(showMessage = true) {
   const data = studentData();
   let message = '';
 
-  if (data.name.length < 3 || !data.name.includes(' ')) message = 'Informe o nome completo do aluno.';
-  else if (!validEmail(data.email)) message = 'Informe um e-mail válido.';
-  else if (data.phone.length !== 10 && data.phone.length !== 11) message = 'Informe um telefone válido com DDD.';
-  else if (data.taxId.length !== 11 && data.taxId.length !== 14) message = 'Informe um CPF/CNPJ válido.';
+  if (data.name.length < 3 || !data.name.includes(' ')) {
+    message = 'Informe o nome completo do aluno (nome e sobrenome).';
+  } else if (!validEmail(data.email)) {
+    message = 'Informe um e-mail válido.';
+  } else if (!isValidBrazilianPhone(data.phone)) {
+    message = 'Informe um número de celular ou telefone válido com DDD.';
+  } else if (!isValidTaxId(data.taxId)) {
+    message = 'CPF ou CNPJ inválido. Verifique os dígitos informados.';
+  }
 
   if (showMessage) step1Message.textContent = message;
   goAddressBtn.classList.toggle('ready', !message);
@@ -225,12 +312,12 @@ async function requestNewPix(triggerButton, loadingLabel = 'Gerando Pix...') {
   triggerButton.textContent = loadingLabel;
 
   try {
+    // Produto digital: envia somente os dados do aluno (sem endereço)
     const response = await fetch('/api/create-pix', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        student: studentData(),
-        address: addressData()
+        student: studentData()
       })
     });
 
