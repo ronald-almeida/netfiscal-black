@@ -209,8 +209,30 @@ function formatGatewayDetails(details) {
   return String(details);
 }
 
-function renderQr(pixCode) {
+function renderQr(pixCode, qrImageUrl = '') {
   modalQr.innerHTML = '';
+  if (qrImageUrl && /^https?:\/\//i.test(qrImageUrl)) {
+    const img = document.createElement('img');
+    img.src = qrImageUrl;
+    img.alt = 'QR Code Pix';
+    img.width = 230;
+    img.height = 230;
+    img.style.display = 'block';
+    img.onerror = () => {
+      modalQr.innerHTML = '';
+      if (typeof QRCode === 'function') {
+        new QRCode(modalQr, {
+          text: pixCode,
+          width: 230,
+          height: 230,
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      }
+    };
+    modalQr.appendChild(img);
+    return;
+  }
+
   if (typeof QRCode !== 'function') {
     throw new Error('Não foi possível carregar o gerador de QR Code.');
   }
@@ -330,6 +352,7 @@ async function requestNewPix(triggerButton, loadingLabel = 'Gerando Pix...') {
 
     const txData = result.data;
     currentPixCode = txData?.pix?.qrCode?.emv || '';
+    const currentQrImage = txData?.pix?.qrCode?.image || '';
     currentTxId = txData?.id || '';
 
     if (!currentPixCode) {
@@ -337,7 +360,7 @@ async function requestNewPix(triggerButton, loadingLabel = 'Gerando Pix...') {
     }
 
     pixCodeField.value = currentPixCode;
-    renderQr(currentPixCode);
+    renderQr(currentPixCode, currentQrImage);
     startCountdown(PIX_EXPIRE_SECONDS);
     openModal();
   } finally {
