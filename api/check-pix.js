@@ -10,28 +10,29 @@ export default async function handler(req, res) {
 
   try {
     const response = await fetch(
-      `https://api.botnexumpay.com/api/public/pix/status/${encodeURIComponent(tx_id)}`,
+      `https://api.anubispay.net/v1/payments/transactions/${encodeURIComponent(tx_id)}`,
       {
         method: 'GET',
         headers: {
-          'Origin': process.env.NEXUM_ORIGIN || 'https://botnexumpay.com',
-          'X-API-Chat-Id': process.env.NEXUM_CHAT_ID,
-          'X-API-Credential': process.env.NEXUM_API_CREDENTIAL,
-        },
+          'Accept': 'application/json',
+          'X-API-Key': process.env.ANUBIS_PRIVATE_KEY
+        }
       }
     );
 
-    const data = await response.json().catch(() => ({}));
-    const paidStatuses = ['PAID', 'APPROVED', 'COMPLETED', 'SUCCESS', 'CONFIRMED', 'COMPLETO'];
-    const isPaid = paidStatuses.includes(String(data.status || '').toUpperCase());
+    const result = await response.json().catch(() => ({}));
+    const tx = result.data || result;
+    const status = String(tx.status || '').toUpperCase();
+    const paidStatuses = ['PAID', 'APPROVED', 'COMPLETED', 'SUCCESS', 'CONFIRMED', 'SETTLED'];
+    const isPaid = paidStatuses.includes(status);
 
     return res.status(response.status).json({
-      ok: data.ok ?? response.ok,
-      tx_id: data.tx_id || tx_id,
-      status: data.status,
-      paid: isPaid,
+      ok: result.success ?? response.ok,
+      tx_id: tx.id || tx_id,
+      status: tx.status,
+      paid: isPaid
     });
   } catch (error) {
-    return res.status(500).json({ ok: false, error: 'Erro ao consultar status do Pix' });
+    return res.status(500).json({ ok: false, error: 'Erro ao consultar status do Pix na AnubisPay' });
   }
 }
