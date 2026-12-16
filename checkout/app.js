@@ -15,8 +15,21 @@ const modalQr = document.getElementById('modalQr');
 const pixCodeField = document.getElementById('pixCode');
 const copyPixBtn = document.getElementById('copyPixBtn');
 
+const pixTimerBox = document.getElementById('pixTimerBox');
+const pixCountdown = document.getElementById('pixCountdown');
+const pixActiveArea = document.getElementById('pixActiveArea');
+const pixExpiredArea = document.getElementById('pixExpiredArea');
+const regeneratePixBtn = document.getElementById('regeneratePixBtn');
+const confirmPaymentBtn = document.getElementById('confirmPaymentBtn');
+const confirmStatusMsg = document.getElementById('confirmStatusMsg');
+
+const PIX_EXPIRE_SECONDS = 300; // 5 minutos
 let currentStep = 1;
 let currentPixCode = '';
+let currentTxId = '';
+let countdownTimer = null;
+let pixExpired = false;
+let registrationInvalidated = false;
 
 function digits(value = '') {
   return String(value).replace(/\D/g, '');
@@ -123,6 +136,55 @@ function renderQr(pixCode) {
   });
 }
 
+function stopCountdown() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+}
+
+function formatTime(totalSeconds) {
+  const mins = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+  const secs = String(totalSeconds % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function expirePixModal() {
+  stopCountdown();
+  pixExpired = true;
+  currentPixCode = '';
+  currentTxId = '';
+  modalQr.innerHTML = '';
+  pixCodeField.value = '';
+  pixTimerBox.classList.add('hidden');
+  pixActiveArea.classList.add('hidden');
+  pixExpiredArea.classList.remove('hidden');
+}
+
+function startCountdown(seconds = PIX_EXPIRE_SECONDS) {
+  stopCountdown();
+  pixExpired = false;
+  let remaining = seconds;
+
+  pixTimerBox.classList.remove('hidden', 'urgent');
+  pixActiveArea.classList.remove('hidden');
+  pixExpiredArea.classList.add('hidden');
+  confirmStatusMsg.textContent = '';
+  pixCountdown.textContent = formatTime(remaining);
+
+  countdownTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 60) {
+      pixTimerBox.classList.add('urgent');
+    }
+    if (remaining <= 0) {
+      expirePixModal();
+      return;
+    }
+    pixCountdown.textContent = formatTime(remaining);
+  }, 1000);
+}
+
 function openModal() {
   modal.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
@@ -151,6 +213,44 @@ async function copyText(text, button) {
   const old = button.textContent;
   button.textContent = 'Código Pix copiado!';
   setTimeout(() => { button.textContent = old; }, 1800);
+}
+
+async function requestNewPix(triggerButton, loadingLabel = 'Gerando Pix...') {
+  if (registrationInvalidated) {
+    throw new Error('Sua inscrição foi invalidada por tentativa de confirmação sem pagamento.');
+  }
+
+  const oldText = triggerButton.textContent;
+  triggerButton.disabled = true;
+  triggerButton.textContent = loadingLabel;
+
+  try {
+    const response = await fetch('/api/create-pix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        student: studentData(),
+        address: addressData()
+      })
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok || (!result.ok && !result.success)) {
+      const details = formatGatewayDetails(result.details);
+      throw new Error([result.error || result.message || 'Não foi possível gerar o Pix.', details].filter(Boolean).join(' — '));
+    }
+
+    currentPixCode = result.qr_code_text || result.pixCode;
+    currentTxId = result.tx_id || '';
+    pixCodeField.value = currentPixCode;
+    renderQr(currentPixCode);
+    startCountdown(PIX_EXPIRE_SECONDS);
+    openModal();
+  } finally {
+    triggerButton.disabled = false;
+    triggerButton.textContent = oldText;
+  }
 }
 
 goAddressBtn.addEventListener('click', () => {
@@ -190,7 +290,17 @@ document.getElementById('zipCode').addEventListener('input', (event) => {
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (generatePixBtn.disabled) return;
-  if (currentPixCode) { openModal(); return; }
+
+  if (registrationInvalidated) {
+    formMessage.textContent = 'Sua inscrição foi invalidada por confirmar sem realizar o pagamento.';
+    return;
+  }
+
+  if (currentPixCode && !pixExpired) {
+    openModal();
+    return;
+  }
+
   formMessage.textContent = '';
 
   if (!validateStudent(false)) {
@@ -204,37 +314,69 @@ form.addEventListener('submit', async (event) => {
     return;
   }
 
-  const oldText = generatePixBtn.textContent;
-  generatePixBtn.disabled = true;
-  generatePixBtn.textContent = 'Gerando Pix...';
-
   try {
-    const response = await fetch('/api/create-pix', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        student: studentData(),
-        address: addressData()
-      })
-    });
-
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok || (!result.ok && !result.success)) {
-      const details = formatGatewayDetails(result.details);
-      throw new Error([result.error || result.message || 'Não foi possível gerar o Pix.', details].filter(Boolean).join(' — '));
-    }
-
-    currentPixCode = result.qr_code_text || result.pixCode;
-    pixCodeField.value = currentPixCode;
-    renderQr(currentPixCode);
-    openModal();
+    await requestNewPix(generatePixBtn, 'Gerando Pix...');
   } catch (error) {
     console.error(error);
     formMessage.textContent = error.message || 'Erro ao gerar o Pix. Tente novamente.';
-  } finally {
-    generatePixBtn.disabled = false;
-    generatePixBtn.textContent = oldText;
+  }
+});
+
+regeneratePixBtn.addEventListener('click', async () => {
+  if (regeneratePixBtn.disabled) return;
+  try {
+    await requestNewPix(regeneratePixBtn, 'Gerando novo QR Code...');
+  } catch (error) {
+    console.error(error);
+    alert(error.message || 'Erro ao gerar novo QR Code Pix.');
+  }
+});
+
+confirmPaymentBtn.addEventListener('click', async () => {
+  if (confirmPaymentBtn.disabled || registrationInvalidated) return;
+
+  const oldText = confirmPaymentBtn.textContent;
+  confirmPaymentBtn.disabled = true;
+  confirmPaymentBtn.textContent = 'Verificando pagamento...';
+  confirmStatusMsg.textContent = '';
+
+  try {
+    if (!currentTxId) {
+      throw new Error('Transação não identificada.');
+    }
+
+    const res = await fetch(`/api/check-pix?tx_id=${encodeURIComponent(currentTxId)}`);
+    const data = await res.json().catch(() => ({}));
+
+    if (data.paid) {
+      stopCountdown();
+      confirmStatusMsg.style.color = '#15803d';
+      confirmStatusMsg.textContent = 'Pagamento confirmado com sucesso! Sua inscrição foi validada.';
+      confirmPaymentBtn.textContent = 'Pagamento confirmado ✓';
+      return;
+    }
+
+    // Não foi pago: invalida a inscrição imediatamente conforme o aviso
+    stopCountdown();
+    registrationInvalidated = true;
+    currentPixCode = '';
+    currentTxId = '';
+    modalQr.innerHTML = '';
+    pixCodeField.value = '';
+    pixTimerBox.classList.add('hidden');
+    pixActiveArea.classList.add('hidden');
+    pixExpiredArea.classList.remove('hidden');
+    pixExpiredArea.innerHTML = `
+      <p class="expired-title">Inscrição invalidada!</p>
+      <p class="expired-text">Você clicou em confirmar pagamento sem que o Pix tivesse sido pago. Conforme avisado, sua inscrição foi invalidada imediatamente.</p>
+    `;
+    generatePixBtn.disabled = true;
+    generatePixBtn.textContent = 'Inscrição invalidada';
+    formMessage.textContent = 'Sua inscrição foi invalidada por confirmar pagamento sem concluir o Pix.';
+  } catch (err) {
+    confirmStatusMsg.textContent = 'Não foi possível verificar agora. Aguarde alguns segundos e tente novamente.';
+    confirmPaymentBtn.disabled = false;
+    confirmPaymentBtn.textContent = oldText;
   }
 });
 
@@ -246,3 +388,44 @@ document.addEventListener('keydown', (event) => {
 
 validateStudent(false);
 validateAddress(false);
+api/check-pix.js: 
+
+
+api/check-pix
+export default async function handler(req, res) {
+  if (req.method !== 'GET') {
+    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+
+  const { tx_id } = req.query;
+  if (!tx_id) {
+    return res.status(400).json({ ok: false, error: 'tx_id obrigatório' });
+  }
+
+  try {
+    const response = await fetch(
+      `https://api.botnexumpay.com/api/public/pix/status/${encodeURIComponent(tx_id)}`,
+      {
+        method: 'GET',
+        headers: {
+          'Origin': process.env.NEXUM_ORIGIN || 'https://botnexumpay.com',
+          'X-API-Chat-Id': process.env.NEXUM_CHAT_ID,
+          'X-API-Credential': process.env.NEXUM_API_CREDENTIAL,
+        },
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+    const paidStatuses = ['PAID', 'APPROVED', 'COMPLETED', 'SUCCESS', 'CONFIRMED', 'COMPLETO'];
+    const isPaid = paidStatuses.includes(String(data.status || '').toUpperCase());
+
+    return res.status(response.status).json({
+      ok: data.ok ?? response.ok,
+      tx_id: data.tx_id || tx_id,
+      status: data.status,
+      paid: isPaid,
+    });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: 'Erro ao consultar status do Pix' });
+  }
+}
