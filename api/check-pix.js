@@ -21,7 +21,7 @@ export default async function handler(req, res) {
       }
     );
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     const paidStatuses = ['PAID', 'APPROVED', 'COMPLETED', 'SUCCESS', 'CONFIRMED', 'COMPLETO'];
     const isPaid = paidStatuses.includes(String(data.status || '').toUpperCase());
 
