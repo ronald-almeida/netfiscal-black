@@ -20,16 +20,12 @@ const pixCountdown = document.getElementById('pixCountdown');
 const pixActiveArea = document.getElementById('pixActiveArea');
 const pixExpiredArea = document.getElementById('pixExpiredArea');
 const regeneratePixBtn = document.getElementById('regeneratePixBtn');
-const confirmPaymentBtn = document.getElementById('confirmPaymentBtn');
-const confirmStatusMsg = document.getElementById('confirmStatusMsg');
 
 const PIX_EXPIRE_SECONDS = 300; // 5 minutos
 let currentStep = 1;
 let currentPixCode = '';
-let currentTxId = '';
 let countdownTimer = null;
 let pixExpired = false;
-let registrationInvalidated = false;
 
 const VALID_DDDS = new Set([
   11, 12, 13, 14, 15, 16, 17, 18, 19,
@@ -262,7 +258,6 @@ function expirePixModal() {
   stopCountdown();
   pixExpired = true;
   currentPixCode = '';
-  currentTxId = '';
   modalQr.innerHTML = '';
   pixCodeField.value = '';
   pixTimerBox.classList.add('hidden');
@@ -278,7 +273,6 @@ function startCountdown(seconds = PIX_EXPIRE_SECONDS) {
   pixTimerBox.classList.remove('hidden', 'urgent');
   pixActiveArea.classList.remove('hidden');
   pixExpiredArea.classList.add('hidden');
-  confirmStatusMsg.textContent = '';
   pixCountdown.textContent = formatTime(remaining);
 
   countdownTimer = setInterval(() => {
@@ -325,10 +319,6 @@ async function copyText(text, button) {
 }
 
 async function requestNewPix(triggerButton, loadingLabel = 'Gerando Pix...') {
-  if (registrationInvalidated) {
-    throw new Error('Sua inscrição foi invalidada por tentativa de confirmação sem pagamento.');
-  }
-
   const oldText = triggerButton.textContent;
   triggerButton.disabled = true;
   triggerButton.textContent = loadingLabel;
@@ -353,7 +343,6 @@ async function requestNewPix(triggerButton, loadingLabel = 'Gerando Pix...') {
     const txData = result.data;
     currentPixCode = txData?.pix?.qrCode?.emv || '';
     const currentQrImage = txData?.pix?.qrCode?.image || '';
-    currentTxId = txData?.id || '';
 
     if (!currentPixCode) {
       throw new Error('Código Pix EMV não retornado pelo gateway.');
@@ -407,11 +396,6 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (generatePixBtn.disabled) return;
 
-  if (registrationInvalidated) {
-    formMessage.textContent = 'Sua inscrição foi invalidada por confirmar sem realizar o pagamento.';
-    return;
-  }
-
   if (currentPixCode && !pixExpired) {
     openModal();
     return;
@@ -445,54 +429,6 @@ regeneratePixBtn.addEventListener('click', async () => {
   } catch (error) {
     console.error(error);
     alert(error.message || 'Erro ao gerar novo QR Code Pix.');
-  }
-});
-
-confirmPaymentBtn.addEventListener('click', async () => {
-  if (confirmPaymentBtn.disabled || registrationInvalidated) return;
-
-  const oldText = confirmPaymentBtn.textContent;
-  confirmPaymentBtn.disabled = true;
-  confirmPaymentBtn.textContent = 'Verificando pagamento...';
-  confirmStatusMsg.textContent = '';
-
-  try {
-    if (!currentTxId) {
-      throw new Error('Transação não identificada.');
-    }
-
-    const res = await fetch(`/api/check-pix?tx_id=${encodeURIComponent(currentTxId)}`);
-    const data = await res.json().catch(() => ({}));
-
-    if (data.paid) {
-      stopCountdown();
-      confirmStatusMsg.style.color = '#15803d';
-      confirmStatusMsg.textContent = 'Pagamento confirmado com sucesso! Sua inscrição foi validada.';
-      confirmPaymentBtn.textContent = 'Pagamento confirmado ✓';
-      return;
-    }
-
-    // Não foi pago: invalida a inscrição imediatamente conforme o aviso
-    stopCountdown();
-    registrationInvalidated = true;
-    currentPixCode = '';
-    currentTxId = '';
-    modalQr.innerHTML = '';
-    pixCodeField.value = '';
-    pixTimerBox.classList.add('hidden');
-    pixActiveArea.classList.add('hidden');
-    pixExpiredArea.classList.remove('hidden');
-    pixExpiredArea.innerHTML = `
-      <p class="expired-title">Inscrição invalidada!</p>
-      <p class="expired-text">Você clicou em confirmar pagamento sem que o Pix tivesse sido pago. Conforme avisado, sua inscrição foi invalidada imediatamente.</p>
-    `;
-    generatePixBtn.disabled = true;
-    generatePixBtn.textContent = 'Inscrição invalidada';
-    formMessage.textContent = 'Sua inscrição foi invalidada por confirmar pagamento sem concluir o Pix.';
-  } catch (err) {
-    confirmStatusMsg.textContent = 'Não foi possível verificar agora. Aguarde alguns segundos e tente novamente.';
-    confirmPaymentBtn.disabled = false;
-    confirmPaymentBtn.textContent = oldText;
   }
 });
 
