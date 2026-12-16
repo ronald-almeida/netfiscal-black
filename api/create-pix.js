@@ -54,7 +54,7 @@ function isValidBrazilianPhone(phone) {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
-    return res.status(405).json({ ok: false, success: false, message: 'Method not allowed' });
+    return res.status(405).json({ success: false, error: true, message: 'Method not allowed' });
   }
 
   try {
@@ -76,30 +76,31 @@ export default async function handler(req, res) {
     const cleanDocument = String(student.taxId || student.document || '').replace(/\D/g, '');
 
     if (cleanName.length < 3 || !cleanName.includes(' ')) {
-      return res.status(400).json({ ok: false, success: false, message: 'Nome completo inválido.' });
+      return res.status(400).json({ success: false, error: true, message: 'Nome completo inválido.' });
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      return res.status(400).json({ ok: false, success: false, message: 'E-mail inválido.' });
+      return res.status(400).json({ success: false, error: true, message: 'E-mail inválido.' });
     }
     if (!isValidBrazilianPhone(cleanPhone)) {
-      return res.status(400).json({ ok: false, success: false, message: 'Telefone inválido. Informe DDD + número válido.' });
+      return res.status(400).json({ success: false, error: true, message: 'Telefone inválido. Informe DDD + número válido.' });
     }
     if (!(cleanDocument.length === 11 ? isValidCPF(cleanDocument) : isValidCNPJ(cleanDocument))) {
-      return res.status(400).json({ ok: false, success: false, message: 'CPF/CNPJ inválido.' });
+      return res.status(400).json({ success: false, error: true, message: 'CPF/CNPJ inválido.' });
     }
 
+    const orderId = `ORD-${Date.now()}`;
     const payload = {
       amount: 397.00,
       customerName: cleanName,
       customerEmail: cleanEmail,
       customerPhone: cleanPhone,
       customerDocument: cleanDocument,
-      description: 'BLACK NETFISCAL'
+      customerDocumentType: cleanDocument.length === 14 ? 'cnpj' : 'cpf',
+      description: 'BLACK NETFISCAL',
+      metadata: {
+        order_id: orderId
+      }
     };
-
-    if (cleanDocument.length === 14) {
-      payload.customerDocumentType = 'cnpj';
-    }
 
     const response = await fetch('https://api.anubispay.net/v1/payments/transactions', {
       method: 'POST',
@@ -112,33 +113,27 @@ export default async function handler(req, res) {
     });
 
     const result = await response.json().catch(() => ({}));
-    const tx = result.data || result;
-    const emv = tx?.pix?.qrCode?.emv || tx?.emv || '';
+    const tx = result.data || {};
+    const emv = tx?.pix?.qrCode?.emv || '';
 
     if (!response.ok || result.error || !result.success || !emv) {
       return res.status(response.status || 400).json({
-        ok: false,
         success: false,
+        error: true,
         message: result.message || 'Erro ao gerar cobrança Pix na AnubisPay',
         details: result
       });
     }
 
+    // Repassa exatamente o contrato oficial da AnubisPay { success: true, data: { ... } }
     return res.status(200).json({
-      ok: true,
       success: true,
-      tx_id: tx.id,
-      referenceCode: tx.referenceCode,
-      amount: tx.amount,
-      pixCode: emv,
-      qr_code_text: emv,
-      qr_code_image: tx?.pix?.qrCode?.image || null,
-      status: tx.status
+      data: tx
     });
   } catch (error) {
     return res.status(500).json({
-      ok: false,
       success: false,
+      error: true,
       message: 'Erro interno ao processar Pix na AnubisPay'
     });
   }
